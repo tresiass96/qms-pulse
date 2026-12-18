@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QMS Pulse — Testnet 2 block rewards, difficulty & finality</title>
+<style>
+  :root{--bg:#0b0f17;--card:#131a29;--line:#22304d;--txt:#e8eef9;--dim:#93a4c4;--acc:#5eead4;--amber:#fbbf24;--red:#fb7185;--blue:#60a5fa}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:28px;margin:0} h1 span{color:var(--acc)} .sub{color:var(--dim);margin:4px 0 20px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .k{color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  .v{font-size:24px;font-weight:700;margin-top:2px} .d{color:var(--dim);font-size:13px}
+  .bar{height:8px;background:#1c2740;border-radius:99px;overflow:hidden;margin-top:8px}
+  .bar i{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width .6s}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{color:var(--dim);text-align:left;font-weight:600;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:8px;border-bottom:1px solid #1a2438;white-space:nowrap}
+  .badge{padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600}
+  .fin{background:#134e4a;color:var(--acc)} .pend{background:#453208;color:var(--amber)}
+  .scroll{overflow-x:auto} a{color:var(--blue);text-decoration:none}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--dim);font-size:13px;margin:8px 0}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+  footer{color:var(--dim);font-size:13px;margin-top:20px}
+  #err{display:none;background:#3b1220;border:1px solid var(--red);border-radius:12px;padding:12px 16px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>QMS <span>Pulse</span></h1>
+  <p class="sub">QMS Testnet 2 block rewards, difficulty, and finality — live from the official explorer, refreshing every 10 seconds. <span id="upd"></span></p>
+  <div id="err"></div>
+
+  <div class="grid">
+    <div class="card"><div class="k">Latest block</div><div class="v" id="head">—</div><div class="d" id="headAge">—</div></div>
+    <div class="card"><div class="k">Finalized</div><div class="v" id="fin">—</div><div class="d" id="lag">—</div>
+      <div class="bar"><i id="finBar" style="width:0%"></i></div></div>
+    <div class="card"><div class="k">Average block time</div><div class="v" id="avg">—</div><div class="d">network target 10s</div></div>
+    <div class="card"><div class="k">Latest difficulty</div><div class="v" id="diff">—</div><div class="d" id="diffD">expected chunks</div></div>
+    <div class="card"><div class="k">Latest block reward</div><div class="v" id="rew">—</div><div class="d" id="rewD">miner + proof, QMS testnet</div></div>
+    <div class="card"><div class="k">Latest block burnt</div><div class="v" id="burn">—</div><div class="d">finalization reward burned in full</div></div>
+    <div class="card"><div class="k">Transactions today</div><div class="v" id="tx">—</div><div class="d" id="txD">—</div></div>
+    <div class="card"><div class="k">Gas (gwei)</div><div class="v" id="gas">—</div><div class="d">slow / average / fast</div></div>
+  </div>
+
+  <div class="card">
+    <div class="k">Reward breakdown — last 30 blocks (QMS)</div>
+    <div class="legend">
+      <span><i class="dot" style="background:#5eead4"></i>New block (miner)</span>
+      <span><i class="dot" style="background:#60a5fa"></i>Proof reward</span>
+      <span><i class="dot" style="background:#fb7185"></i>Burnt</span>
+    </div>
+    <canvas id="chart" height="180" style="width:100%"></canvas>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <div class="k" style="margin-bottom:6px">Latest blocks — interval, difficulty, reward, finality</div>
+    <div class="scroll"><table>
+      <thead><tr><th>Block</th><th>Age</th><th>Interval</th><th>Tx</th><th>Difficulty</th><th>Miner</th><th>Proof</th><th>Burnt</th><th>Status</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="9">Loading…</td></tr></tbody>
+    </table></div>
+  </div>
+
+  <footer>
+    Source: <a href="https://testnet.qmsscan.io">testnet.qmsscan.io</a> API v2 (Blockscout) · Chain ID 19480 ·
+    Testnet 2 rewards are placeholder parameters for testing, not final tokenomics, and test QMS has no value.
+    Blocks without a finality proof pay a proof reward of 0 and burn nothing; rewards are paid as a withdrawal in the next block.
+  </footer>
+</div>
+<script>
+const API='https://testnet.qmsscan.io/api/v2';
+const $=id=>document.getElementById(id);
+const num=n=>Number(n).toLocaleString('en-US');
+const qms=wei=>(Number(BigInt(wei||'0'))/1e18);
+const f2=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+let blocks=[];
+
+async function load(){
+  try{
+    const [stats,bl]=await Promise.all([
+      fetch(API+'/stats').then(r=>r.json()),
+      fetch(API+'/blocks?type=block').then(r=>r.json())
+    ]);
+    blocks=(bl.items||[]).filter(b=>b.type==='block');
+    if(!blocks.length) throw new Error('no blocks returned');
+    const head=blocks[0], fin=stats.finalized_block_number, lag=head.height-fin;
+    $('head').textContent='#'+num(head.height);
+    $('headAge').textContent=Math.max(0,Math.round((Date.now()-new Date(head.timestamp))/1000))+'s ago · '+head.transactions_count+' tx';
+    $('fin').textContent='#'+num(fin);
+    $('lag').textContent='lag '+lag+' blocks · ~20s finality is normal';
+    $('finBar').style.width=Math.max(0,Math.min(100,100-lag*25))+'%';
+    $('avg').textContent=(stats.average_block_time/1000).toFixed(1)+'s';
+    $('diff').textContent=num(head.difficulty);
+    const rewarded=blocks.find(b=>b.reward_breakdown); const rb=rewarded&&rewarded.reward_breakdown;
+    if(rb){
+      $('rew').textContent=f2(qms(rb.miner)+qms(rb.finalization_proof))+' QMS';
+      $('rewD').textContent='block #'+num(rewarded.height)+' · miner '+f2(qms(rb.miner))+' + proof '+f2(qms(rb.finalization_proof));
+      $('burn').textContent=f2(qms(rb.burnt))+' QMS';
+    }else{
+      $('rew').textContent='Pending';
+      $('rewD').textContent='this block\'s reward has not been computed by the explorer yet';
+      $('burn').textContent='Pending';
+    }
+    $('tx').textContent=num(stats.transactions_today);
+    $('txD').textContent='total '+num(stats.total_transactions)+' tx · '+num(stats.total_addresses)+' addresses';
+    const g=stats.gas_prices||{};
+    $('gas').textContent=[g.slow,g.average,g.fast].map(x=>x??'—').join(' / ');
+    $('upd').textContent='· updated '+new Date().toLocaleTimeString('en-US')+' WIB';
+    $('err').style.display='none';
+    draw(); rows(fin);
+  }catch(e){
+    $('err').style.display='block';
+    $('err').textContent='Failed to fetch explorer data ('+e.message+'). Retrying automatically…';
+  }
+}
+function rows(fin){
+  $('rows').innerHTML=blocks.slice(0,15).map((b,i)=>{
+    const prev=blocks[i+1];
+    const iv=prev?Math.round((new Date(b.timestamp)-new Date(prev.timestamp))/1000)+'s':'—';
+    const age=Math.max(0,Math.round((Date.now()-new Date(b.timestamp))/1000))+'s';
+    const rb=b.reward_breakdown;
+    const cell=v=>rb?f2(qms(v)):'<span class="badge pend">Pending</span>';
+    const isFin=b.height<=fin;
+    const st=isFin?'<span class="badge fin">Finalized</span>'
+      :'<span class="badge pend">Pending · '+(b.height-fin)+' blocks to go</span>';
+    return '<tr><td><a href="https://testnet.qmsscan.io/block/'+b.height+'">#'+num(b.height)+'</a></td>'
+      +'<td>'+age+'</td><td>'+iv+'</td><td>'+b.transactions_count+'</td><td>'+num(b.difficulty)+'</td>'
+      +'<td>'+cell(rb&&rb.miner)+'</td><td>'+cell(rb&&rb.finalization_proof)+'</td><td>'+cell(rb&&rb.burnt)+'</td><td>'+st+'</td></tr>';
+  }).join('');
+}
+function draw(){
+  const c=$('chart'),dpr=window.devicePixelRatio||1;
+  const W=c.clientWidth,H=180;c.width=W*dpr;c.height=H*dpr;
+  const x=c.getContext('2d');x.scale(dpr,dpr);x.clearRect(0,0,W,H);
+  const data=blocks.slice(0,30).reverse();
+  const parts=data.map(b=>{const r=b.reward_breakdown||{};return[qms(r.miner),qms(r.finalization_proof),qms(r.burnt)]});
+  const max=Math.max(...parts.map(p=>p[0]+p[1]+p[2]),1);
+  const bw=W/data.length, colors=['#5eead4','#60a5fa','#fb7185'];
+  parts.forEach((p,i)=>{let y=H-18;p.forEach((v,j)=>{const h=(v/max)*(H-36);y-=h;x.fillStyle=colors[j];x.fillRect(i*bw+2,y,bw-4,h)})});
+  x.fillStyle='#93a4c4';x.font='11px system-ui';
+  x.fillText('#'+num(data[0].height),2,H-4);
+  const last='#'+num(data[data.length-1].height);
+  x.fillText(last,W-x.measureText(last).width-2,H-4);
+  x.fillText('max '+f2(max)+' QMS',2,12);
+}
+load();setInterval(load,10000);addEventListener('resize',()=>blocks.length&&draw());
+</script>
+</body>
+</html>
